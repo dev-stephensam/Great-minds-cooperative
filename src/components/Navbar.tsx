@@ -16,7 +16,7 @@ export function Navbar() {
           </div>
           <div>
             <span className="block text-base font-bold leading-tight text-slate-900">
-              Great Minds
+              Great Minds Cooperative
             </span>
             <span className="block text-xs font-medium text-emerald-700">
               God&apos;s People Corp
