@@ -69,3 +69,38 @@ export interface NotificationItem {
   is_read: boolean;
   created_at: string;
 }
+
+export type ApplicationStatus = 'pending' | 'approved' | 'rejected';
+export type SubscriptionPaymentStatus = 'unpaid' | 'paid' | 'refunded';
+export type SubscriptionPaymentMethod = 'card' | 'bank_transfer' | 'ussd';
+export type IdDocumentType = 'nin' | 'voters_card' | 'international_passport' | 'drivers_license';
+export type ApplicantGender = 'male' | 'female' | 'prefer_not_to_say';
+
+export interface MembershipApplication {
+  id: string;
+  reference_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  date_of_birth: string;
+  gender: ApplicantGender;
+  id_type: IdDocumentType;
+  id_number: string;
+  occupation: string;
+  address?: string;
+  next_of_kin: string;
+  next_of_kin_phone: string;
+  avatar_url?: string;
+  agree_bylaws: boolean;
+  password_set: boolean;
+  subscription_amount: number;
+  payment_status: SubscriptionPaymentStatus;
+  payment_method?: SubscriptionPaymentMethod;
+  payment_reference?: string;
+  paid_at?: string;
+  subscription_expires_at?: string;
+  status: ApplicationStatus;
+  review_notes?: string;
+  reviewed_at?: string;
+  created_at: string;
+}

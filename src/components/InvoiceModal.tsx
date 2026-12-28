@@ -9,7 +9,7 @@ export interface InvoiceData {
   dueDate?: string;
   customerName: string;
   customerEmail: string;
-  category: 'Contribution' | 'Loan Repayment' | 'Store Order' | 'Package Share';
+  category: 'Contribution' | 'Loan Repayment' | 'Store Order' | 'Package Share' | 'Annual Subscription';
   description: string;
   amount: number;
   status: 'Paid' | 'Pending' | 'Overdue';
