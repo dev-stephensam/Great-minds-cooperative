@@ -1,21 +1,32 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navbar } from '@/components/Navbar';
 import { InvoiceData, InvoiceModal } from '@/components/InvoiceModal';
+import {
+  APPLICATIONS_STORAGE_KEY,
+  GENDER_LABELS,
+  ID_TYPE_LABELS,
+  PAYMENT_METHOD_LABELS,
+  SEEDED_APPLICATIONS,
+  buildSubscriptionInvoice,
+  formatShortDate,
+  loadApplications,
+  reviewApplication,
+} from '@/lib/applications-store';
+import type { MembershipApplication } from '@/lib/types';
 import { DEMO_CAMPAIGNS, DEMO_INVOICES, DEMO_LOANS, MONTHLY_CONTRIBUTION_CHART } from '@/lib/mock-data';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Bell, Check, Coins, FileText, Plus, Shield, Users, X } from 'lucide-react';
+import { Bell, Check, ChevronDown, ChevronUp, Coins, FileText, Plus, Shield, Users, X } from 'lucide-react';
 
 type AdminTab = 'overview' | 'members' | 'campaigns' | 'loans' | 'invoices' | 'notifications' | 'admins';
 
 export default function AdminConsolePage() {
   const [tab, setTab] = useState<AdminTab>('overview');
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceData | null>(null);
-  const [applications, setApplications] = useState([
-    { id: 'app-1', name: 'Tunde Bakare', email: 'tunde.b@example.com', occupation: 'Trader', status: 'pending' },
-    { id: 'app-2', name: 'Ngozi Nwosu', email: 'ngozi.n@example.com', occupation: 'Teacher', status: 'pending' },
-  ]);
+  const [applications, setApplications] = useState<MembershipApplication[]>(SEEDED_APPLICATIONS);
+  const [expandedAppId, setExpandedAppId] = useState<string | null>(null);
+  const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [campaigns, setCampaigns] = useState(DEMO_CAMPAIGNS);
   const [newCampTitle, setNewCampTitle] = useState('');
   const [newCampTarget, setNewCampTarget] = useState(500000);
@@ -24,8 +35,23 @@ export default function AdminConsolePage() {
   const [notifSent, setNotifSent] = useState(false);
   const [dividendDistributed, setDividendDistributed] = useState(false);
 
+  useEffect(() => {
+    const syncApps = () => setApplications(loadApplications());
+    syncApps();
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === APPLICATIONS_STORAGE_KEY) syncApps();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener('focus', syncApps);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener('focus', syncApps);
+    };
+  }, []);
+
   const handleAppAction = (id: string, status: 'approved' | 'rejected') => {
-    setApplications((prev) => prev.map((a) => (a.id === id ? { ...a, status } : a)));
+    const updated = reviewApplication(id, status, reviewNotes[id]);
+    setApplications(updated);
   };
 
   const handleCreateCampaign = (e: React.FormEvent) => {
@@ -125,40 +151,171 @@ export default function AdminConsolePage() {
         {/* MEMBERSHIP APPLICATIONS TAB */}
         {tab === 'members' && (
           <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="text-lg font-bold text-slate-900">Pending Membership Applications</h2>
-            <div className="mt-4 divide-y divide-slate-100">
-              {applications.map((app) => (
-                <div key={app.id} className="flex flex-wrap items-center justify-between gap-4 py-4">
-                  <div>
-                    <p className="font-bold text-slate-900">{app.name}</p>
-                    <p className="text-xs text-slate-500">{app.email} &bull; {app.occupation}</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {app.status === 'pending' ? (
-                      <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Membership Applications</h2>
+                <p className="text-xs text-slate-500">
+                  Review submitted bio/KYC details and verified ₦3,000 annual subscription payments.
+                </p>
+              </div>
+              <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+                {applications.filter((a) => a.status === 'pending').length} Pending Review
+              </span>
+            </div>
+
+            <div className="mt-5 space-y-4">
+              {applications.map((app) => {
+                const isExpanded = expandedAppId === app.id;
+                return (
+                  <div
+                    key={app.id}
+                    className="rounded-2xl border border-slate-200 bg-slate-50/50 overflow-hidden"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5 bg-white">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-bold text-slate-900">{app.full_name}</p>
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                            {app.reference_id}
+                          </span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                              app.payment_status === 'paid'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : app.payment_status === 'refunded'
+                                ? 'bg-slate-200 text-slate-700'
+                                : 'bg-amber-100 text-amber-800'
+                            }`}
+                          >
+                            {app.payment_status === 'paid'
+                              ? `Paid — ₦${app.subscription_amount.toLocaleString()}`
+                              : app.payment_status === 'refunded'
+                              ? 'Refunded'
+                              : 'Unpaid'}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {app.email} &bull; {app.occupation} &bull; Applied {formatShortDate(app.created_at)}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
-                          onClick={() => handleAppAction(app.id, 'approved')}
-                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                          type="button"
+                          onClick={() => setSelectedInvoice(buildSubscriptionInvoice(app))}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                         >
-                          <Check className="h-3.5 w-3.5" /> Approve
+                          <FileText className="h-3.5 w-3.5 text-emerald-700" />
+                          Receipt
                         </button>
                         <button
-                          onClick={() => handleAppAction(app.id, 'rejected')}
-                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                          type="button"
+                          onClick={() => setExpandedAppId(isExpanded ? null : app.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                         >
-                          <X className="h-3.5 w-3.5" /> Reject
+                          {isExpanded ? (
+                            <>
+                              Hide KYC <ChevronUp className="h-3.5 w-3.5" />
+                            </>
+                          ) : (
+                            <>
+                              Details <ChevronDown className="h-3.5 w-3.5" />
+                            </>
+                          )}
                         </button>
-                      </>
-                    ) : (
-                      <span className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${
-                        app.status === 'approved' ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
-                      }`}>
-                        {app.status}
-                      </span>
+                        {app.status !== 'pending' && (
+                          <span
+                            className={`rounded-full px-3 py-1 text-xs font-bold capitalize ${
+                              app.status === 'approved'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-red-100 text-red-800'
+                            }`}
+                          >
+                            {app.status}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Expandable Bio & KYC Details */}
+                    {isExpanded && (
+                      <div className="border-t border-slate-200 p-4 sm:p-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 text-xs">
+                        <div>
+                          <p className="text-slate-400 font-semibold uppercase text-[10px]">Phone</p>
+                          <p className="mt-0.5 font-medium text-slate-900">{app.phone}</p>
+                        </div>
+                        <div>
+                          <p className="text-slate-400 font-semibold uppercase text-[10px]">Date of Birth &amp; Gender</p>
+                          <p className="mt-0.5 font-medium text-slate-900">
+                            {app.date_of_birth} &bull; {GENDER_LABELS[app.gender]}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-slate-400 font-semibold uppercase text-[10px]">KYC Identity</p>
+                          <p className="mt-0.5 font-mono font-semibold text-slate-900">
+                            {ID_TYPE_LABELS[app.id_type].split(' (')[0]}: {app.id_number}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-slate-400 font-semibold uppercase text-[10px]">Residential Address</p>
+                          <p className="mt-0.5 font-medium text-slate-900">{app.address || '—'}</p>
+                        </div>
+                        <div>
+                          <p className="text-slate-400 font-semibold uppercase text-[10px]">Next of Kin</p>
+                          <p className="mt-0.5 font-medium text-slate-900">
+                            {app.next_of_kin} ({app.next_of_kin_phone})
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-slate-400 font-semibold uppercase text-[10px]">Subscription Payment</p>
+                          <p className="mt-0.5 font-medium text-slate-900">
+                            {app.payment_method ? PAYMENT_METHOD_LABELS[app.payment_method] : 'Online'} &bull;{' '}
+                            <span className="font-mono">{app.payment_reference || '—'}</span>
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Pending Review Controls */}
+                    {app.status === 'pending' && (
+                      <div className="border-t border-slate-200 bg-slate-50 px-4 py-3 sm:px-5 flex flex-wrap items-center gap-3">
+                        <input
+                          type="text"
+                          value={reviewNotes[app.id] || ''}
+                          onChange={(e) =>
+                            setReviewNotes((prev) => ({ ...prev, [app.id]: e.target.value }))
+                          }
+                          placeholder="Optional review note (visible to applicant)..."
+                          className="flex-1 min-w-[220px] rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none"
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleAppAction(app.id, 'approved')}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                          >
+                            <Check className="h-3.5 w-3.5" /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAppAction(app.id, 'rejected')}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+                          >
+                            <X className="h-3.5 w-3.5" /> Reject
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Saved Admin Review Note */}
+                    {app.status !== 'pending' && app.review_notes && (
+                      <div className="border-t border-slate-200 bg-slate-50 px-4 py-2.5 sm:px-5 text-xs text-slate-600">
+                        <span className="font-semibold text-slate-800">Admin Note:</span> {app.review_notes}
+                      </div>
                     )}
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
